@@ -647,7 +647,8 @@ TEST_F(XCastTest, getAdditionalDataUrl)
 
     EXPECT_CALL(*p_gdialserviceImplMock, GetAdditionalDataUrl("NotRegistered", ::testing::_))
         .WillOnce(::testing::Return(GDIAL_SERVICE_ERROR_FAILED));
-    EXPECT_NE(Core::ERROR_NONE, mJsonRpcHandler.Invoke(connection, _T("getAdditionalDataUrl"), _T("{\"applicationName\":\"NotRegistered\"}"), response));
+    EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Invoke(connection, _T("getAdditionalDataUrl"), _T("{\"applicationName\":\"NotRegistered\"}"), response));
+    EXPECT_EQ(response, string("{\"additionalDataUrl\":\"\",\"success\":false}"));
 
     if (Core::ERROR_NONE == status)
     {
