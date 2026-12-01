@@ -1292,7 +1292,7 @@ namespace WPEFramework
             _adminLock.Unlock();
         }
 
-        void XCastImplementation::dumpDynamicAppCacheList(string strListName, std::vector<DynamicAppConfig*>& appConfigList)
+        void XCastImplementation::dumpDynamicAppCacheList(const string& strListName, std::vector<DynamicAppConfig*>& appConfigList)
         {
             LOGINFO ("=================Current Apps[%s] size[%d] ===========================", strListName.c_str(), (int)appConfigList.size());
             for (DynamicAppConfig* pDynamicAppConfig : appConfigList)

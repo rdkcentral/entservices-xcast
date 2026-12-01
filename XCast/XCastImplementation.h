@@ -379,7 +379,7 @@ namespace WPEFramework
 
             Exchange::IAppActions* _appActionsPlugin;
 
-            void dumpDynamicAppCacheList(string strListName, std::vector<DynamicAppConfig*>& appConfigList);
+            void dumpDynamicAppCacheList(const string& strListName, std::vector<DynamicAppConfig*>& appConfigList);
             bool deleteFromDynamicAppCache(vector<string>& appsToDelete);
 
             void dispatchEvent(Event,string callsign, const JsonObject &params);
