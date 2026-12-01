@@ -85,6 +85,7 @@ public:
     Core::hresult OsName(const string& osName) override { return Core::ERROR_NONE; }
     Core::hresult OsVersion(WPEFramework::Exchange::IDeviceInfo::DeviceOsVersion& deviceOsVersion) const override { return Core::ERROR_NONE; }
     Core::hresult OsVersion(const string& osVersion) override { return Core::ERROR_NONE; }
+    Core::hresult DisplayBrandName(const string &displayBrandName) override { return Core::ERROR_NONE; }
 
     // IUnknown interface methods - simple implementations
     uint32_t AddRef() const override {
