@@ -254,7 +254,7 @@ namespace WPEFramework
             LOGINFO("Exiting ...");
         }
 
-        void XCastImplementation::onActiveInterfaceChange(const string prevActiveInterface, const string currentActiveinterface)
+        void XCastImplementation::onActiveInterfaceChange(const string& prevActiveInterface, const string& currentActiveinterface)
         {
             LOGINFO("Interface changed, old interface[%s], new interface[%s]", prevActiveInterface.c_str(), currentActiveinterface.c_str());
             updateNWConnectivityStatus(currentActiveinterface.c_str(), true);
