@@ -91,10 +91,10 @@ namespace WPEFramework
         public:
              class EXTERNAL Job : public Core::IDispatch {
                 protected:
-                    Job(XCastImplementation *tts, Event event,string callsign,JsonObject &params)
+                    Job(XCastImplementation *tts, Event event, const string& callsign, const JsonObject& params)
                         : _xcast(tts)
                         , _event(event)
-                        , _callsign(std::move(callsign))
+                        , _callsign(callsign)
                         , _params(params) {
                         if (_xcast != nullptr) {
                             _xcast->AddRef();
@@ -112,7 +112,7 @@ namespace WPEFramework
                     }
 
                 public:
-                    static Core::ProxyType<Core::IDispatch> Create(XCastImplementation *tts, Event event,string callsign,JsonObject params) {
+                    static Core::ProxyType<Core::IDispatch> Create(XCastImplementation *tts, Event event, const string& callsign, const JsonObject& params) {
                         #ifndef USE_THUNDER_R4
                             return (Core::proxy_cast<Core::IDispatch>(Core::ProxyType<Job>::Create(tts, event, callsign, params)));
                         #else
