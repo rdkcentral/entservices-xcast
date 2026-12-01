@@ -25,6 +25,7 @@
 
 #include "rfcapi.h"
 #include <algorithm>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -1604,7 +1605,7 @@ namespace WPEFramework
                     DynamicAppConfig* pDynamicAppConfig = (DynamicAppConfig*) malloc (sizeof(DynamicAppConfig));
                     if(pDynamicAppConfig)
                     {
-                        memset ((void*)pDynamicAppConfig, '\0', sizeof(DynamicAppConfig));
+                        new (pDynamicAppConfig) DynamicAppConfig();
 
                         memset (pDynamicAppConfig->appName, '\0', sizeof(pDynamicAppConfig->appName));
                         strncpy (pDynamicAppConfig->appName, appInfo.appName.c_str(), sizeof(pDynamicAppConfig->appName) - 1);
