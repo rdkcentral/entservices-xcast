@@ -1102,7 +1102,7 @@ namespace WPEFramework
             return returnValue;
         }
 
-        void XCastImplementation::updateNWConnectivityStatus(std::string nwInterface, bool nwConnected, std::string ipaddress)
+        void XCastImplementation::updateNWConnectivityStatus(const std::string& nwInterface, bool nwConnected, const std::string& ipaddress)
         {
             std::string mappedInterface = getInterfaceNameToType(nwInterface);
             bool status = false;

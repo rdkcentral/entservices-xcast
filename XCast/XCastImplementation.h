@@ -408,7 +408,7 @@ namespace WPEFramework
 
             bool connectToGDialService(void);
             bool getDefaultNameAndIPAddress(std::string& interface, std::string& ipaddress);
-            void updateNWConnectivityStatus(std::string nwInterface, bool nwConnected, std::string ipaddress = "");
+            void updateNWConnectivityStatus(const std::string& nwInterface, bool nwConnected, const std::string& ipaddress = "");
             uint32_t enableCastService(string friendlyname,bool enableService);
             uint32_t Configure(PluginHost::IShell* shell);
             
