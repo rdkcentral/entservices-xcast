@@ -1224,7 +1224,7 @@ namespace WPEFramework
             Core::IWorkerPool::Instance().Submit(Job::Create(this, event, std::move(callsign), params));
         }
 
-        void XCastImplementation::Dispatch(Event event, string callsign, const JsonObject params)
+        void XCastImplementation::Dispatch(Event event, const string& callsign, const JsonObject& params)
         {
             if (PROCESS_POWER_EVENTS == event)
             {

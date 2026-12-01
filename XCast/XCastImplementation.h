@@ -383,7 +383,7 @@ namespace WPEFramework
             bool deleteFromDynamicAppCache(vector<string>& appsToDelete);
 
             void dispatchEvent(Event,string callsign, const JsonObject &params);
-            void Dispatch(Event event,string callsign, const JsonObject params);
+            void Dispatch(Event event, const string& callsign, const JsonObject& params);
 
             uint32_t Initialize(bool networkStandbyMode);
             void Deinitialize(void);
