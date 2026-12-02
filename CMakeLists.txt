@@ -28,15 +28,21 @@ string(TOLOWER "${NAMESPACE}" STORAGE_DIRECTORY)
 include(CmakeHelperFunctions)
 
 option(BUILD_L1_TESTS "Build SystemMonitor L1 tests" ON)
+option(BUILD_L2_TESTS "Build SystemMonitor in-process integration tests" OFF)
 option(PLUGIN_SYSTEMMONITOR "Enable SystemMonitor plugin" ON)
 
-if(PLUGIN_SYSTEMMONITOR OR BUILD_L1_TESTS)
+if(PLUGIN_SYSTEMMONITOR OR BUILD_L1_TESTS OR BUILD_L2_TESTS)
     add_subdirectory(SystemMonitor)
 endif()
 
 if(BUILD_L1_TESTS)
     enable_testing()
     add_subdirectory(Tests/L1Tests)
+endif()
+
+if(BUILD_L2_TESTS)
+    enable_testing()
+    add_subdirectory(Tests/L2Tests)
 endif()
 
  
