@@ -17,19 +17,26 @@
 # limitations under the License.
 ###
 
-cmake_minimum_required(VERSION 3.3)
+ cmake_minimum_required(VERSION 3.15)
 
 find_package(WPEFramework)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/")
 
-# Library installation section
-string(TOLOWER ${NAMESPACE} STORAGE_DIRECTORY)
+string(TOLOWER "${NAMESPACE}" STORAGE_DIRECTORY)
 
 include(CmakeHelperFunctions)
 
+option(BUILD_L1_TESTS "Build SystemMonitor L1 tests" ON)
 option(PLUGIN_SYSTEMMONITOR "Enable SystemMonitor plugin" ON)
 
-if(PLUGIN_SYSTEMMONITOR)
+if(PLUGIN_SYSTEMMONITOR OR BUILD_L1_TESTS)
     add_subdirectory(SystemMonitor)
 endif()
+
+if(BUILD_L1_TESTS)
+    enable_testing()
+    add_subdirectory(Tests/L1Tests)
+endif()
+
+ 
