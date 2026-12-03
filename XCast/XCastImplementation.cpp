@@ -25,6 +25,7 @@
 
 #include "rfcapi.h"
 #include <algorithm>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -254,13 +255,13 @@ namespace WPEFramework
             LOGINFO("Exiting ...");
         }
 
-        void XCastImplementation::onActiveInterfaceChange(const string prevActiveInterface, const string currentActiveinterface)
+        void XCastImplementation::onActiveInterfaceChange(const string& prevActiveInterface, const string& currentActiveinterface)
         {
             LOGINFO("Interface changed, old interface[%s], new interface[%s]", prevActiveInterface.c_str(), currentActiveinterface.c_str());
             updateNWConnectivityStatus(currentActiveinterface.c_str(), true);
         }
 
-        void XCastImplementation::onIPAddressChange(const string interface, const string ipversion, const string ipaddress, const Exchange::INetworkManager::IPStatus status)
+        void XCastImplementation::onIPAddressChange(const string& interface, const string& ipversion, const string& ipaddress, const Exchange::INetworkManager::IPStatus status)
         {
             if (("IPv4" == ipversion) && (Exchange::INetworkManager::IP_ACQUIRED == status))
             {
@@ -1121,7 +1122,7 @@ namespace WPEFramework
             return returnValue;
         }
 
-        void XCastImplementation::updateNWConnectivityStatus(std::string nwInterface, bool nwConnected, std::string ipaddress)
+        void XCastImplementation::updateNWConnectivityStatus(const std::string& nwInterface, bool nwConnected, const std::string& ipaddress)
         {
             std::string mappedInterface = getInterfaceNameToType(nwInterface);
             bool status = false;
@@ -1243,7 +1244,7 @@ namespace WPEFramework
             Core::IWorkerPool::Instance().Submit(Job::Create(this, event, std::move(callsign), params));
         }
 
-        void XCastImplementation::Dispatch(Event event, string callsign, const JsonObject params)
+        void XCastImplementation::Dispatch(Event event, const string& callsign, const JsonObject& params)
         {
             if (PROCESS_POWER_EVENTS == event)
             {
@@ -1311,7 +1312,7 @@ namespace WPEFramework
             _adminLock.Unlock();
         }
 
-        void XCastImplementation::dumpDynamicAppCacheList(string strListName, std::vector<DynamicAppConfig*>& appConfigList)
+        void XCastImplementation::dumpDynamicAppCacheList(const string& strListName, std::vector<DynamicAppConfig*>& appConfigList)
         {
             LOGINFO ("=================Current Apps[%s] size[%d] ===========================", strListName.c_str(), (int)appConfigList.size());
             for (DynamicAppConfig* pDynamicAppConfig : appConfigList)
@@ -1642,7 +1643,7 @@ namespace WPEFramework
                     DynamicAppConfig* pDynamicAppConfig = (DynamicAppConfig*) malloc (sizeof(DynamicAppConfig));
                     if(pDynamicAppConfig)
                     {
-                        memset ((void*)pDynamicAppConfig, '\0', sizeof(DynamicAppConfig));
+                        new (pDynamicAppConfig) DynamicAppConfig();
 
                         memset (pDynamicAppConfig->appName, '\0', sizeof(pDynamicAppConfig->appName));
                         strncpy (pDynamicAppConfig->appName, appInfo.appName.c_str(), sizeof(pDynamicAppConfig->appName) - 1);
