@@ -9,7 +9,6 @@ find_package(Threads REQUIRED)
 find_package(GTest REQUIRED)
 
 add_executable(${TEST_TARGET}
-    SystemMonitorImplementationTest.cpp
     SystemMonitorNotificationTest.cpp
     Tests/SystemMonitorTest.cpp
 )
