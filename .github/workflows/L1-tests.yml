@@ -122,14 +122,14 @@ jobs:
         with:
           repository: rdkcentral/entservices-testframework
           path: entservices-testframework
-          ref: 2.1.7
+          ref: main
 
       - name: Checkout networkmanager
         uses: actions/checkout@v3
         with:
           repository: rdkcentral/networkmanager
           path: networkmanager
-          ref: v3.0.0
+          ref: main
 
       - name: Checkout entservices-xcast
         if: ${{ inputs.caller_source == 'local' }}
