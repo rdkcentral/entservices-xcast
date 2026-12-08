@@ -296,9 +296,8 @@ jobs:
           ref: develop
 
       - name: Create parent helpers compatibility path
-        run: |
+        run: >
           if [ ! -e "$GITHUB_WORKSPACE/../entservices-helpers" ]; then ln -s "$GITHUB_WORKSPACE/entservices-helpers" "$GITHUB_WORKSPACE/../entservices-helpers"; fi
-          ln -s "$GITHUB_WORKSPACE/entservices-helpers/helpers" "$GITHUB_WORKSPACE/entservices-xcast/helpers" || true
 
       - name: Build entservices-helpers
         run: >
