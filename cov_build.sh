@@ -16,10 +16,8 @@ cmake -G Ninja -S "$GITHUB_WORKSPACE" -B build/entservices-xcast \
 -DCMAKE_VERBOSE_MAKEFILE=ON \
 -DCMAKE_DISABLE_FIND_PACKAGE_IARMBus=ON \
 -DCMAKE_DISABLE_FIND_PACKAGE_RFC=ON \
--DCMAKE_DISABLE_FIND_PACKAGE_DS=ON \
 -DCOMCAST_CONFIG=OFF \
 -DRDK_SERVICES_COVERITY=ON \
--DDS_FOUND=ON \
 -DPLUGIN_XCAST=ON \
 -DCMAKE_CXX_FLAGS="-DEXCEPTIONS_ENABLE=ON \
 -I ${GITHUB_WORKSPACE}/entservices-testframework/Tests/headers \
@@ -31,7 +29,6 @@ cmake -G Ninja -S "$GITHUB_WORKSPACE" -B build/entservices-xcast \
 -I ${GITHUB_WORKSPACE}/entservices-testframework/Tests \
 -I ${GITHUB_WORKSPACE}/entservices-testframework/Tests/mocks \
 -I ${GITHUB_WORKSPACE}/entservices-testframework/Tests/mocks/thunder \
--I ${GITHUB_WORKSPACE}/entservices-testframework/Tests/mocks/devicesettings \
 -I ${GITHUB_WORKSPACE}/Thunder/Source \
 -I ${GITHUB_WORKSPACE}/Thunder/Source/core \
 -I /usr/include/libdrm \
