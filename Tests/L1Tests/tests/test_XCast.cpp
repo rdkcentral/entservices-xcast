@@ -85,6 +85,8 @@ public:
     Core::hresult OsName(const string& osName) override { return Core::ERROR_NONE; }
     Core::hresult OsVersion(WPEFramework::Exchange::IDeviceInfo::DeviceOsVersion& deviceOsVersion) const override { return Core::ERROR_NONE; }
     Core::hresult OsVersion(const string& osVersion) override { return Core::ERROR_NONE; }
+    Core::hresult DisplayBrandName(WPEFramework::Exchange::IDeviceInfo::DeviceDisplayBrandName& deviceDisplayBrandName) const override { return Core::ERROR_NONE; }
+    Core::hresult DisplayBrandName(const string &displayBrandName) override { return Core::ERROR_NONE; }
 
     // IUnknown interface methods - simple implementations
     uint32_t AddRef() const override {
@@ -270,10 +272,11 @@ protected:
                     return wdmpStatus;
                 }));
 
-        EXPECT_CALL(*mockNetworkManager, GetPrimaryInterface(::testing::_))
+        EXPECT_CALL(*mockNetworkManager, GetPrimaryInterface(::testing::_, ::testing::_))
             .Times(::testing::AnyNumber())
-            .WillRepeatedly(::testing::Invoke([&](string& interface) -> uint32_t {
+            .WillRepeatedly(::testing::Invoke([&](string& interface, WPEFramework::Exchange::INetworkManager::InterfaceType& type) -> uint32_t {
                     interface = "eth0";
+                    type = WPEFramework::Exchange::INetworkManager::INTERFACE_TYPE_ETHERNET;
                     return Core::ERROR_NONE;
             }));
 
@@ -469,6 +472,7 @@ TEST_F(XCastTest, RegisteredMethods)
     EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Exists(_T("getFriendlyName")));
     EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Exists(_T("setFriendlyName")));
     EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Exists(_T("getProtocolVersion")));
+	EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Exists(_T("getAdditionalDataUrl")));
     EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Exists(_T("unregisterApplications")));
     EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Exists(_T("getProtocolVersion")));
 
@@ -623,6 +627,30 @@ TEST_F(XCastTest, getProtocolVersion)
                 }));
     EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Invoke(connection, _T("getProtocolVersion"), _T("{}"), response));
     EXPECT_EQ(response, string("{\"version\":\"test\",\"success\":true}"));
+
+    if (Core::ERROR_NONE == status)
+    {
+        releaseResources();
+    }
+}
+
+TEST_F(XCastTest, getAdditionalDataUrl)
+{
+    Core::hresult status = createResources();
+
+    EXPECT_CALL(*p_gdialserviceImplMock, GetAdditionalDataUrl("Youtube", ::testing::_))
+        .WillOnce(::testing::Invoke(
+            [](const std::string&, std::string& additionalDataUrl) {
+                additionalDataUrl = "http%3A%2F%2Flocalhost%3A56889%2Fyoutube%2Fdial_data";
+                return GDIAL_SERVICE_ERROR_NONE;
+            }));
+    EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Invoke(connection, _T("getAdditionalDataUrl"), _T("{\"applicationName\":\"Youtube\"}"), response));
+    EXPECT_EQ(response, string("{\"additionalDataUrl\":\"http%3A%2F%2Flocalhost%3A56889%2Fyoutube%2Fdial_data\",\"success\":true}"));
+
+    EXPECT_CALL(*p_gdialserviceImplMock, GetAdditionalDataUrl("NotRegistered", ::testing::_))
+        .WillOnce(::testing::Return(GDIAL_SERVICE_ERROR_FAILED));
+    EXPECT_EQ(Core::ERROR_NONE, mJsonRpcHandler.Invoke(connection, _T("getAdditionalDataUrl"), _T("{\"applicationName\":\"NotRegistered\"}"), response));
+    EXPECT_EQ(response, string("{\"additionalDataUrl\":\"\",\"success\":false}"));
 
     if (Core::ERROR_NONE == status)
     {
@@ -1180,9 +1208,9 @@ TEST_F(XCastTest, onNetworkManagerEvents)
 
     ASSERT_NE(_networkManagerNotification, nullptr);
     _networkManagerNotification->onWiFiSignalQualityChange("myHomeSSID", -32, -106, 74, Exchange::INetworkManager::WIFI_SIGNAL_EXCELLENT);
-    _networkManagerNotification->onWiFiStateChange(Exchange::INetworkManager::WIFI_STATE_DISCONNECTED);
+    _networkManagerNotification->onWiFiStateChange(Exchange::INetworkManager::WIFI_STATE_DISCONNECTED, "myHomeSSID");
     _networkManagerNotification->onAvailableSSIDs("{\"AvailableSSIDs\":[{\"SSID\":\"myHomeSSID\",\"BSSID\":\"00:11:22:33:44:55\",\"SignalStrength\":\"-32\",\"Frequency\":\"2412\",\"Security\":\"WPA2-Personal\"},{\"SSID\":\"myOfficeSSID\",\"BSSID\":\"66:77:88:99:AA:BB\",\"SignalStrength\":\"-45\",\"Frequency\":\"2412\",\"Security\":\"WPA2-Enterprise\"}]}");
-    _networkManagerNotification->onInternetStatusChange(Exchange::INetworkManager::INTERNET_NOT_AVAILABLE, Exchange::INetworkManager::INTERNET_FULLY_CONNECTED, "eth0");
+    _networkManagerNotification->onInternetStatusChange(Exchange::INetworkManager::INTERNET_NOT_AVAILABLE, Exchange::INetworkManager::INTERNET_FULLY_CONNECTED, "eth0", "");
     _networkManagerNotification->onInterfaceStateChange(Exchange::INetworkManager::INTERFACE_LINK_UP, "eth0");
     _networkManagerNotification->onIPAddressChange("eth0", "IPv4", "192.168.5.100", Exchange::INetworkManager::IP_ACQUIRED);
     sleep(1);
