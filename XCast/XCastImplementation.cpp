@@ -1823,7 +1823,7 @@ namespace WPEFramework
                 }
                 else
                 {
-                    LOGINFO("changing power state [%d] -> [%d] success",cur_powerState,new_powerState);
+                    LOGINFO("Log Power state changed successfully [%d] -> [%d] success",cur_powerState,new_powerState);
                 }
             }
             return ret;
