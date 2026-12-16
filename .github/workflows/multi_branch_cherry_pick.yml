@@ -1,4 +1,4 @@
-name: backport PR (centralised)
+name: multi_branch_cherry_pick
 
 on:
   pull_request:

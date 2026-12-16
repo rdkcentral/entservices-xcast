@@ -1,4 +1,4 @@
-name: PR - Validate Backport Target (centralised)
+name: pr_body_validation
 
 on:
   pull_request:
