@@ -122,7 +122,7 @@ jobs:
         with:
           repository: rdkcentral/entservices-testframework
           path: entservices-testframework
-          ref: main
+          ref: 2.1.9
 
       - name: Checkout networkmanager
         uses: actions/checkout@v3
