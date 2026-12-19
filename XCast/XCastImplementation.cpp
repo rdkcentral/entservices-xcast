@@ -254,13 +254,13 @@ namespace WPEFramework
             LOGINFO("Exiting ...");
         }
 
-        void XCastImplementation::onActiveInterfaceChange(const string prevActiveInterface, const string currentActiveinterface)
+        void XCastImplementation::onActiveInterfaceChange(const string& prevActiveInterface, const string& currentActiveinterface)
         {
             LOGINFO("Interface changed, old interface[%s], new interface[%s]", prevActiveInterface.c_str(), currentActiveinterface.c_str());
             updateNWConnectivityStatus(currentActiveinterface.c_str(), true);
         }
 
-        void XCastImplementation::onIPAddressChange(const string interface, const string ipversion, const string ipaddress, const Exchange::INetworkManager::IPStatus status)
+        void XCastImplementation::onIPAddressChange(const string& interface, const string& ipversion, const string& ipaddress, const Exchange::INetworkManager::IPStatus status)
         {
             if (("IPv4" == ipversion) && (Exchange::INetworkManager::IP_ACQUIRED == status))
             {
