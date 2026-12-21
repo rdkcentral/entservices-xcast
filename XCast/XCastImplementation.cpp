@@ -1252,11 +1252,21 @@ namespace WPEFramework
                 return;
             }
 
-            _adminLock.Lock();
-
             LOGINFO("Event[%d] callsign[%s]", event, callsign.c_str());
-            std::list<Exchange::IXCast::INotification*>::iterator index(_xcastNotification.begin());
-            while (index != _xcastNotification.end())
+
+            // Snapshot the observers and release _adminLock before the COM-RPC callbacks. A slow
+            // callback (e.g. a state request) must not hold off other events such as app launch.
+            std::list<Exchange::IXCast::INotification*> observers;
+            _adminLock.Lock();
+            for (auto* observer : _xcastNotification)
+            {
+                observer->AddRef();
+                observers.push_back(observer);
+            }
+            _adminLock.Unlock();
+
+            std::list<Exchange::IXCast::INotification*>::iterator index(observers.begin());
+            while (index != observers.end())
             {
                 switch(event)
                 {
@@ -1309,7 +1319,10 @@ namespace WPEFramework
                 ++index;
             }
 
-            _adminLock.Unlock();
+            for (auto* observer : observers)
+            {
+                observer->Release();
+            }
         }
 
         void XCastImplementation::dumpDynamicAppCacheList(string strListName, std::vector<DynamicAppConfig*>& appConfigList)
