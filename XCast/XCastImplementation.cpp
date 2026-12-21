@@ -1248,25 +1248,18 @@ namespace WPEFramework
         {
             if (PROCESS_POWER_EVENTS == event)
             {
+	        LOGINFO("preeja process power events in");	    
                 processPowerEvents();
+		 LOGINFO("preeja process power events out");
                 return;
             }
 
-            LOGINFO("Event[%d] callsign[%s]", event, callsign.c_str());
-
-            // Snapshot the observers and release _adminLock before the COM-RPC callbacks. A slow
-            // callback (e.g. a state request) must not hold off other events such as app launch.
-            std::list<Exchange::IXCast::INotification*> observers;
+	    LOGINFO("preeja dispatch in waiting for lock");
             _adminLock.Lock();
-            for (auto* observer : _xcastNotification)
-            {
-                observer->AddRef();
-                observers.push_back(observer);
-            }
-            _adminLock.Unlock();
-
-            std::list<Exchange::IXCast::INotification*>::iterator index(observers.begin());
-            while (index != observers.end())
+        
+            LOGINFO("preeja Event[%d] callsign[%s]", event, callsign.c_str());
+            std::list<Exchange::IXCast::INotification*>::iterator index(_xcastNotification.begin());
+            while (index != _xcastNotification.end())
             {
                 switch(event)
                 {
@@ -1277,6 +1270,7 @@ namespace WPEFramework
                         string strQuery = params["strQuery"].String();
                         string strAddDataUrl = params["strAddDataUrl"].String();
                         (*index)->OnApplicationLaunchRequestWithParam(appName,strPayLoad,strQuery,strAddDataUrl);
+			LOGINFO("preeja OnApplicationLaunchRequestWithParam out");
                     }
                     break;
                     case LAUNCH_REQUEST:
@@ -1284,6 +1278,7 @@ namespace WPEFramework
                         string appName = params["appName"].String();
                         string parameter = params["parameter"].String();
                         (*index)->OnApplicationLaunchRequest(appName,parameter);
+			LOGINFO("preeja OnApplicationLaunchRequest out");
                     }
                     break;
                     case STOP_REQUEST:
@@ -1305,6 +1300,7 @@ namespace WPEFramework
                         string appName = params["appName"].String();
                         string appId = params["appId"].String();
                         (*index)->OnApplicationStateRequest(appName,appId);
+			LOGINFO("preeja OnApplicationStateRequest out");
                     }
                     break;
                     case RESUME_REQUEST:
@@ -1318,11 +1314,8 @@ namespace WPEFramework
                 }
                 ++index;
             }
-
-            for (auto* observer : observers)
-            {
-                observer->Release();
-            }
+            _adminLock.Unlock();
+            LOGINFO("preeja release admin lock");
         }
 
         void XCastImplementation::dumpDynamicAppCacheList(string strListName, std::vector<DynamicAppConfig*>& appConfigList)
