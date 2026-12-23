@@ -92,10 +92,10 @@ namespace WPEFramework
         public:
              class EXTERNAL Job : public Core::IDispatch {
                 protected:
-                    Job(XCastImplementation *tts, Event event,string callsign,JsonObject &params)
+                    Job(XCastImplementation *tts, Event event, const string& callsign, const JsonObject& params)
                         : _xcast(tts)
                         , _event(event)
-                        , _callsign(std::move(callsign))
+                        , _callsign(callsign)
                         , _params(params) {
                         if (_xcast != nullptr) {
                             _xcast->AddRef();
@@ -113,7 +113,7 @@ namespace WPEFramework
                     }
 
                 public:
-                    static Core::ProxyType<Core::IDispatch> Create(XCastImplementation *tts, Event event,string callsign,JsonObject params) {
+                    static Core::ProxyType<Core::IDispatch> Create(XCastImplementation *tts, Event event, const string& callsign, const JsonObject& params) {
                         #ifndef USE_THUNDER_R4
                             return (Core::proxy_cast<Core::IDispatch>(Core::ProxyType<Job>::Create(tts, event, callsign, params)));
                         #else
@@ -381,17 +381,17 @@ namespace WPEFramework
 
             Exchange::IAppActions* _appActionsPlugin;
 
-            void dumpDynamicAppCacheList(string strListName, std::vector<DynamicAppConfig*>& appConfigList);
+            void dumpDynamicAppCacheList(const string& strListName, std::vector<DynamicAppConfig*>& appConfigList);
             bool deleteFromDynamicAppCache(vector<string>& appsToDelete);
 
             void dispatchEvent(Event,string callsign, const JsonObject &params);
-            void Dispatch(Event event,string callsign, const JsonObject params);
+            void Dispatch(Event event, const string& callsign, const JsonObject& params);
 
             uint32_t Initialize(bool networkStandbyMode);
             void Deinitialize(void);
 
-            void onActiveInterfaceChange(const string prevActiveInterface, const string currentActiveinterface);
-            void onIPAddressChange(const string interface, const string ipversion, const string ipaddress, const Exchange::INetworkManager::IPStatus status);
+            void onActiveInterfaceChange(const string& prevActiveInterface, const string& currentActiveinterface);
+            void onIPAddressChange(const string& interface, const string& ipversion, const string& ipaddress, const Exchange::INetworkManager::IPStatus status);
 
             void onLocateCastTimer();
             void startTimer(int interval);
@@ -410,7 +410,7 @@ namespace WPEFramework
 
             bool connectToGDialService(void);
             bool getDefaultNameAndIPAddress(std::string& interface, std::string& ipaddress);
-            void updateNWConnectivityStatus(std::string nwInterface, bool nwConnected, std::string ipaddress = "");
+            void updateNWConnectivityStatus(const std::string& nwInterface, bool nwConnected, const std::string& ipaddress = "");
             uint32_t enableCastService(string friendlyname,bool enableService);
             uint32_t Configure(PluginHost::IShell* shell);
             
