@@ -20,8 +20,7 @@
 #include <iostream>
 #include <cstring>
 
-#ifndef __XCAST_COMMON_H__
-#define __XCAST_COMMON_H__
+#pragma once
 /*
  * The maximum DIAL payload accepted per the DIAL 1.6.1 specification.
  * payload from xdialserver is URI encoded
@@ -48,5 +47,3 @@ typedef struct _DynamicAppConfig {
            memset (payload, '\0', sizeof(payload));
        }
 }DynamicAppConfig;
-
-#endif

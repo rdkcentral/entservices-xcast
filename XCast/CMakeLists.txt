@@ -22,6 +22,21 @@ set(PLUGIN_IMPLEMENTATION ${MODULE_NAME}Implementation)
 set(PLUGIN_XCAST_AUTOSTART "false" CACHE STRING "Automatically start XCast plugin")
 set(PLUGIN_XCAST_STARTUPORDER "" CACHE STRING "To configure startup order of XCast plugin")
 set(PLUGIN_XCAST_MODE "Local" CACHE STRING "Controls if the plugin should run in its own process, in process or remote")
+set(CXX_STD "11" CACHE STRING "C++ standard selected for XCast by the Thunder build")
+set(XCAST_DEVICE_PROPERTIES_FILE "/etc/device.properties" CACHE FILEPATH "Device properties file used by XCast")
+set(XCAST_GPID_FILE "/tmp/gpid.txt" CACHE FILEPATH "GPID file used by XCast")
+set(XCAST_AUTH_DEVICE_ID_FILE "/opt/www/authService/deviceid.dat" CACHE FILEPATH "Authentication device ID file")
+set(XCAST_WHITEBOX_DEVICE_ID_FILE "/opt/www/whitebox/wbdevice.dat" CACHE FILEPATH "Whitebox device ID file")
+set(XCAST_WIFI_INTERFACE_FILE "/opt/wifi_interface" CACHE FILEPATH "Wi-Fi interface marker file")
+set(XCAST_WIFI_ON_FILE "/tmp/wifi-on" CACHE FILEPATH "Wi-Fi active marker file")
+set(XCAST_POWER_RETRY_INTERVAL_MS "200" CACHE STRING "PowerManager retry interval in milliseconds")
+set(XCAST_POWER_RETRY_COUNT "25" CACHE STRING "PowerManager retry count")
+set(XCAST_SYSTEM_CALLSIGN "org.rdk.System" CACHE STRING "SystemServices plugin callsign")
+set(XCAST_NETWORK_MANAGER_CALLSIGN "org.rdk.NetworkManager" CACHE STRING "NetworkManager plugin callsign")
+set(XCAST_APP_MANAGER_CALLSIGN "org.rdk.AppManager" CACHE STRING "AppManager plugin callsign")
+set(XCAST_APP_ACTIONS_CALLSIGN "org.rdk.AppActions" CACHE STRING "AppActions plugin callsign")
+set(XCAST_POWER_MANAGER_CALLSIGN "org.rdk.PowerManager" CACHE STRING "PowerManager plugin callsign")
+set(XCAST_DEVICE_INFO_CALLSIGN "DeviceInfo" CACHE STRING "DeviceInfo plugin callsign")
 
 find_package(${NAMESPACE}Plugins REQUIRED)
 find_package(${NAMESPACE}Helpers CONFIG REQUIRED)
@@ -48,7 +63,7 @@ add_library(${MODULE_NAME} SHARED
         Module.cpp)
 
 set_target_properties(${MODULE_NAME} PROPERTIES
-        CXX_STANDARD 11
+        CXX_STANDARD ${CXX_STD}
         CXX_STANDARD_REQUIRED YES)
 
 target_compile_definitions(${MODULE_NAME} PRIVATE MODULE_NAME=Plugin_${PLUGIN_NAME})
@@ -68,8 +83,23 @@ target_link_libraries(${PLUGIN_IMPLEMENTATION}
         PRIVATE
         ${NAMESPACE}Plugins::${NAMESPACE}Plugins
         ${NAMESPACE}::${NAMESPACE}Helpers)
+target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE
+        XCAST_DEVICE_PROPERTIES_FILE="${XCAST_DEVICE_PROPERTIES_FILE}"
+        XCAST_GPID_FILE="${XCAST_GPID_FILE}"
+        XCAST_AUTH_DEVICE_ID_FILE="${XCAST_AUTH_DEVICE_ID_FILE}"
+        XCAST_WHITEBOX_DEVICE_ID_FILE="${XCAST_WHITEBOX_DEVICE_ID_FILE}"
+        XCAST_WIFI_INTERFACE_FILE="${XCAST_WIFI_INTERFACE_FILE}"
+        XCAST_WIFI_ON_FILE="${XCAST_WIFI_ON_FILE}"
+        XCAST_POWER_RETRY_INTERVAL_MS=${XCAST_POWER_RETRY_INTERVAL_MS}
+        XCAST_POWER_RETRY_COUNT=${XCAST_POWER_RETRY_COUNT}
+        XCAST_SYSTEM_CALLSIGN="${XCAST_SYSTEM_CALLSIGN}"
+        XCAST_NETWORK_MANAGER_CALLSIGN="${XCAST_NETWORK_MANAGER_CALLSIGN}"
+        XCAST_APP_MANAGER_CALLSIGN="${XCAST_APP_MANAGER_CALLSIGN}"
+        XCAST_APP_ACTIONS_CALLSIGN="${XCAST_APP_ACTIONS_CALLSIGN}"
+        XCAST_POWER_MANAGER_CALLSIGN="${XCAST_POWER_MANAGER_CALLSIGN}"
+        XCAST_DEVICE_INFO_CALLSIGN="${XCAST_DEVICE_INFO_CALLSIGN}")
 set_target_properties(${PLUGIN_IMPLEMENTATION} PROPERTIES
-        CXX_STANDARD 11
+        CXX_STANDARD ${CXX_STD}
         CXX_STANDARD_REQUIRED YES)	
 		
 

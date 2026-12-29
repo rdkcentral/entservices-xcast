@@ -29,8 +29,6 @@
 using namespace std;
 using namespace WPEFramework;
 
-#define COMMON_DEVICE_PROPERTIES_FILE   "/etc/device.properties"
-
 #define LOCATE_CAST_FIRST_TIMEOUT_IN_MILLIS  2000  //2 seconds
 #define LOCATE_CAST_SECOND_TIMEOUT_IN_MILLIS 15000  //15 seconds
 #define LOCATE_CAST_THIRD_TIMEOUT_IN_MILLIS  30000  //30 seconds
@@ -38,7 +36,7 @@ using namespace WPEFramework;
 #define EVENT_LOOP_ITERATION_IN_100MS     100000
 
 
-static gdialService* gdialCastObj = NULL;
+static gdialService* gdialCastObj = nullptr;
 XCastManager * XCastManager::_instance = nullptr;
 std::string m_modelName = "";
 std::string m_manufacturerName = "";
@@ -52,6 +50,7 @@ std::string m_defaultAppList = "";
  */
 void XCastManager::onApplicationLaunchRequestWithLaunchParam(string appName,string strPayLoad, string strQuery, string strAddDataUrl)
 {
+    lock_guard<recursive_mutex> lock(m_mutexSync);
     if ( nullptr != m_observer )
     {
         m_observer->onXcastApplicationLaunchRequestWithParam(std::move(appName),std::move(strPayLoad),std::move(strQuery),std::move(strAddDataUrl));
@@ -60,6 +59,7 @@ void XCastManager::onApplicationLaunchRequestWithLaunchParam(string appName,stri
 
 void XCastManager::onApplicationLaunchRequest(string appName, string parameter)
 {
+    lock_guard<recursive_mutex> lock(m_mutexSync);
     if ( nullptr != m_observer )
     {
         m_observer->onXcastApplicationLaunchRequest(std::move(appName),std::move(parameter));
@@ -68,6 +68,7 @@ void XCastManager::onApplicationLaunchRequest(string appName, string parameter)
 
 void XCastManager::onApplicationStopRequest(string appName, string appID)
 {
+    lock_guard<recursive_mutex> lock(m_mutexSync);
     if ( nullptr != m_observer )
     {
         m_observer->onXcastApplicationStopRequest(std::move(appName),std::move(appID));
@@ -76,6 +77,7 @@ void XCastManager::onApplicationStopRequest(string appName, string appID)
 
 void XCastManager::onApplicationHideRequest(string appName, string appID)
 {
+    lock_guard<recursive_mutex> lock(m_mutexSync);
     if ( nullptr != m_observer )
     {
         m_observer->onXcastApplicationHideRequest(std::move(appName),std::move(appID));
@@ -84,6 +86,7 @@ void XCastManager::onApplicationHideRequest(string appName, string appID)
 
 void XCastManager::onApplicationResumeRequest(string appName, string appID)
 {
+    lock_guard<recursive_mutex> lock(m_mutexSync);
     if ( nullptr != m_observer )
     {
         m_observer->onXcastApplicationResumeRequest(std::move(appName),std::move(appID));
@@ -92,6 +95,7 @@ void XCastManager::onApplicationResumeRequest(string appName, string appID)
 
 void XCastManager::onApplicationStateRequest(string appName, string appID)
 {
+    lock_guard<recursive_mutex> lock(m_mutexSync);
     if ( nullptr != m_observer )
     {
         m_observer->onXcastApplicationStateRequest(std::move(appName),std::move(appID));
@@ -100,10 +104,17 @@ void XCastManager::onApplicationStateRequest(string appName, string appID)
 
 void XCastManager::updatePowerState(string powerState)
 {
+    lock_guard<recursive_mutex> lock(m_mutexSync);
     if ( nullptr != m_observer )
     {
         m_observer->onXcastUpdatePowerStateRequest(std::move(powerState));
     }
+}
+
+void XCastManager::setService(XCastNotifier* service)
+{
+    lock_guard<recursive_mutex> lock(m_mutexSync);
+    m_observer = service;
 }
 
 XCastManager::~XCastManager()
@@ -279,7 +290,7 @@ void XCastManager::shutdown()
 
 std::string XCastManager::getReceiverID(WPEFramework::PluginHost::IShell* pluginService)
 {
-    std::ifstream file("/tmp/gpid.txt");
+    std::ifstream file(XCAST_GPID_FILE);
     std::string line, gpidValue, receiverId = "";
 
     if (file.is_open())
@@ -311,8 +322,8 @@ std::string XCastManager::getReceiverID(WPEFramework::PluginHost::IShell* plugin
 
     if (receiverId.empty())
     {
-        std::ifstream authService_deviceId("/opt/www/authService/deviceid.dat");
-        std::ifstream whitebox_deviceId("/opt/www/whitebox/wbdevice.dat");
+        std::ifstream authService_deviceId(XCAST_AUTH_DEVICE_ID_FILE);
+        std::ifstream whitebox_deviceId(XCAST_WHITEBOX_DEVICE_ID_FILE);
         if (authService_deviceId)
         {
             std::getline(authService_deviceId, receiverId);
@@ -357,7 +368,7 @@ std::string XCastManager::getReceiverID(WPEFramework::PluginHost::IShell* plugin
 void XCastManager::getWiFiInterface(std::string& WiFiInterfaceName)
 {
     std::string buildType;
-    std::ifstream file_stream("/opt/wifi_interface");
+    std::ifstream file_stream(XCAST_WIFI_INTERFACE_FILE);
 
     envGetValue("BUILD_TYPE", buildType);
     if (file_stream && "prod" != buildType)
@@ -376,7 +387,7 @@ void XCastManager::getWiFiInterface(std::string& WiFiInterfaceName)
 
 void XCastManager::getGDialInterfaceName(std::string& interfaceName)
 {
-    std::ifstream file_stream("/tmp/wifi-on");
+    std::ifstream file_stream(XCAST_WIFI_ON_FILE);
     if (file_stream)
     {
         getWiFiInterface(interfaceName);
@@ -393,7 +404,7 @@ void XCastManager::getGDialInterfaceName(std::string& interfaceName)
 
 bool XCastManager::envGetValue(const char *key, std::string &value)
 {
-    std::ifstream fs(COMMON_DEVICE_PROPERTIES_FILE, std::ifstream::in);
+    std::ifstream fs(XCAST_DEVICE_PROPERTIES_FILE, std::ifstream::in);
     std::string::size_type delimpos;
     std::string line;
     bool returnValue = false;
@@ -422,7 +433,7 @@ int XCastManager::applicationStateChanged( const string& app, const string& stat
     int status = 0;
     LOGINFO("AppName[%s] AppState[%s] AppID[%s] Error[%s]", app.c_str(), state.c_str() , id.c_str() , error.c_str());
     lock_guard<recursive_mutex> lock(m_mutexSync);
-    if (gdialCastObj != NULL)
+    if (gdialCastObj != nullptr)
     {
         gdialCastObj->ApplicationStateChanged( app, state, id, error);
         status = 1;
@@ -436,7 +447,7 @@ void XCastManager::enableCastService(const string& friendlyname,bool enableServi
 {
     LOGINFO("friendlyname[%s] enableService[%d]", friendlyname.c_str(), enableService);
     lock_guard<recursive_mutex> lock(m_mutexSync);
-    if(gdialCastObj != NULL)
+    if(gdialCastObj != nullptr)
     {
         std::string activation = enableService ? "true": "false";
         gdialCastObj->ActivationChanged( std::move(activation), friendlyname);
@@ -451,7 +462,7 @@ string XCastManager::getProtocolVersion(void)
     LOGINFO("Entering ...");
     std::string strVersion;
     lock_guard<recursive_mutex> lock(m_mutexSync);
-    if(gdialCastObj != NULL)
+    if(gdialCastObj != nullptr)
     {
         strVersion = gdialCastObj->getProtocolVersion();
         LOGINFO("XcastService getProtocolVersion version:%s ",strVersion.c_str());
@@ -470,7 +481,7 @@ int XCastManager::setManufacturerName( string manufacturer)
     int status = 0;
     LOGINFO("Manufacturer[%s]", manufacturer.c_str());
     lock_guard<recursive_mutex> lock(m_mutexSync);
-    if(gdialCastObj != NULL)
+    if(gdialCastObj != nullptr)
     {
         gdialCastObj->setManufacturerName( manufacturer );
         status = 1;
@@ -495,7 +506,7 @@ int XCastManager::setModelName( string model)
     int status = 0;
     lock_guard<recursive_mutex> lock(m_mutexSync);
     LOGINFO("Model[%s]", model.c_str());
-    if(gdialCastObj != NULL)
+    if(gdialCastObj != nullptr)
     {
         gdialCastObj->setModelName(model);
         status = 1;
@@ -533,7 +544,7 @@ void XCastManager::registerApplications(std::vector<DynamicAppConfig*>& appConfi
         appReqList->pushBack(appReq);
     }
     lock_guard<recursive_mutex> lock(m_mutexSync);
-    if(gdialCastObj != NULL)
+    if(gdialCastObj != nullptr)
     {
         gdialCastObj->RegisterApplications(appReqList);
         LOGINFO("XcastService send onRegisterAppEntryList");
@@ -555,7 +566,7 @@ void XCastManager::setNetworkStandbyMode(bool nwStandbymode)
 {
     lock_guard<recursive_mutex> lock(m_mutexSync);
     LOGINFO("nwStandbymode:%u",nwStandbymode);
-    if(gdialCastObj != NULL)
+    if(gdialCastObj != nullptr)
     {
         gdialCastObj->setNetworkStandbyMode(nwStandbymode);
     }
@@ -596,7 +607,8 @@ bool XCastManager::getSerialNumberFromDeviceInfo(WPEFramework::PluginHost::IShel
         return false;
     }
 
-    auto deviceInfoPlugin = pluginService->QueryInterfaceByCallsign<WPEFramework::Exchange::IDeviceInfo>("DeviceInfo");
+    auto deviceInfoPlugin =
+        pluginService->QueryInterfaceByCallsign<WPEFramework::Exchange::IDeviceInfo>(XCAST_DEVICE_INFO_CALLSIGN);
     if (deviceInfoPlugin == nullptr) {
         LOGERR("DeviceInfo plugin is not available or not activated");
         return false;
