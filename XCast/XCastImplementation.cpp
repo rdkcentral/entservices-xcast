@@ -25,6 +25,7 @@
 
 #include "rfcapi.h"
 #include <algorithm>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -60,29 +61,66 @@ namespace WPEFramework
         static std::vector <DynamicAppConfig*> m_appConfigCache;
         static std::mutex m_appConfigMutex;
         static std::mutex m_TimerMutexSync;
-        static bool xcastEnableCache = false;
-
         #ifdef XCAST_ENABLED_BY_DEFAULT
-        bool XCastImplementation::m_xcastEnable = true;
+        std::atomic<bool> XCastImplementation::m_xcastEnable(true);
         #else
-        bool XCastImplementation::m_xcastEnable = false;
+        std::atomic<bool> XCastImplementation::m_xcastEnable(false);
         #endif
 
         #ifdef XCAST_ENABLED_BY_DEFAULT_IN_STANDBY
-        bool XCastImplementation::m_standbyBehavior = true;
+        std::atomic<bool> XCastImplementation::m_standbyBehavior(true);
         #else
-        bool XCastImplementation::m_standbyBehavior = false;
+        std::atomic<bool> XCastImplementation::m_standbyBehavior(false);
         #endif
 
-        bool m_networkStandbyMode = false;
-        string m_friendlyName = "";
-
+        static std::mutex m_castStateMutex;
+        static string m_friendlyName;
         static string friendlyNameCache = "Living Room";
-        static string m_activeInterfaceName = "";
-        static bool m_isDynamicRegistrationsRequired = false;
+        static string m_activeInterfaceName;
+        static std::atomic<bool> m_isDynamicRegistrationsRequired(false);
+        static std::atomic<bool> xcastEnableCache(false);
+
+        static string getFriendlyName()
+        {
+            lock_guard<mutex> lck(m_castStateMutex);
+            return m_friendlyName;
+        }
+
+        static void setFriendlyName(const string& value)
+        {
+            lock_guard<mutex> lck(m_castStateMutex);
+            m_friendlyName = value;
+        }
+
+        static void getCastServiceCache(string& name, bool& enabled)
+        {
+            lock_guard<mutex> lck(m_castStateMutex);
+            name = friendlyNameCache;
+            enabled = xcastEnableCache.load();
+        }
+
+        static void setCastServiceCache(const string& name, bool enabled)
+        {
+            lock_guard<mutex> lck(m_castStateMutex);
+            friendlyNameCache = name;
+            xcastEnableCache = enabled;
+        }
+
+        static string getActiveInterface()
+        {
+            lock_guard<mutex> lck(m_castStateMutex);
+            return m_activeInterfaceName;
+        }
+
+        static void setActiveInterface(const string& name)
+        {
+            lock_guard<mutex> lck(m_castStateMutex);
+            m_activeInterfaceName = name;
+        }
 
         XCastImplementation::XCastImplementation()
         : _service(nullptr),
+        _pluginStateNotification(*this),
         _pwrMgrNotification(*this),
         m_powerState(WPEFramework::Exchange::IPowerManager::POWER_STATE_STANDBY),
         m_networkStandbyMode(false),
@@ -100,8 +138,7 @@ namespace WPEFramework
         _systemServicesPlugin(nullptr),
         _systemServicesNotification(*this),
         _appManagerPlugin(nullptr),
-        _appManagerNotification(*this),
-        _appActionsPlugin(nullptr)
+        _appManagerNotification(*this)
         {
             LOGINFO("Call constructor");
             m_locateCastTimer.connect( bind( &XCastImplementation::onLocateCastTimer, this ));
@@ -155,8 +192,6 @@ namespace WPEFramework
             auto itr = std::find(_xcastNotification.begin(), _xcastNotification.end(), notification);
             if (itr != _xcastNotification.end())
             {
-                (*itr)->Release();
-                LOGINFO("Unregister notification");
                 _xcastNotification.erase(itr);
                 status = Core::ERROR_NONE;
             }
@@ -165,6 +200,11 @@ namespace WPEFramework
                 LOGERR("notification not found");
             }
             _adminLock.Unlock();
+            if (Core::ERROR_NONE == status)
+            {
+                notification->Release();
+                LOGINFO("Unregister notification");
+            }
             return status;
         }
 
@@ -198,47 +238,52 @@ namespace WPEFramework
 
             lock_guard<mutex> timerLck(m_TimerMutexSync);
 
-            // Unregister all event listeners before tearing down m_xcast_manager/plugin interfaces so
-            // no new notification can race with the teardown below. An AppManager callback already
-            // in flight is additionally serialized via _appManagerCallbackLock.
+            if (_service != nullptr)
+            {
+                _service->Unregister(&_pluginStateNotification);
+                lock_guard<mutex> lck(_pluginStateCallbackLock);
+            }
             unregisterNetworkEventHandlers();
-            unregisterSystemEventHandlers();
+            {
+                lock_guard<mutex> lck(_networkManagerCallbackLock);
+            }
+            unregisterAppManagerEventHandlers();
             {
                 lock_guard<mutex> lck(_appManagerCallbackLock);
-                unregisterAppManagerEventHandlers();
             }
+            unregisterSystemEventHandlers();
+            {
+                lock_guard<mutex> lck(_systemServicesCallbackLock);
+            }
+            unregisterPowerEventHandlers();
 
             if(nullptr != m_xcast_manager)
             {
+                m_xcast_manager->setService(nullptr);
                 stopTimer();
                 m_xcast_manager->shutdown();
                 m_xcast_manager = nullptr;
             }
             _castSuspended = false;
-            {
-                lock_guard<mutex> lck(_powerManagerLock);
-                if (_powerManagerPlugin) {
-                    _powerManagerPlugin.Reset();
-                }
-            }
             if (_networkManagerPlugin) {
                 _networkManagerPlugin->Release();
                 _networkManagerPlugin = nullptr;
-            }
-            if (_systemServicesPlugin)
-            {
-                _systemServicesPlugin->Release();
-                _systemServicesPlugin = nullptr;
             }
             if (_appManagerPlugin)
             {
                 _appManagerPlugin->Release();
                 _appManagerPlugin = nullptr;
             }
-            if (_appActionsPlugin)
+            if (_systemServicesPlugin)
             {
-                _appActionsPlugin->Release();
-                _appActionsPlugin = nullptr;
+                _systemServicesPlugin->Release();
+                _systemServicesPlugin = nullptr;
+            }
+            {
+                lock_guard<mutex> lck(_powerManagerLock);
+                if (_powerManagerPlugin) {
+                    _powerManagerPlugin.Reset();
+                }
             }
             // Reset static variables to default values for test isolation
             #ifdef XCAST_ENABLED_BY_DEFAULT
@@ -256,12 +301,14 @@ namespace WPEFramework
 
         void XCastImplementation::onActiveInterfaceChange(const string prevActiveInterface, const string currentActiveinterface)
         {
+            lock_guard<mutex> lck(_networkManagerCallbackLock);
             LOGINFO("Interface changed, old interface[%s], new interface[%s]", prevActiveInterface.c_str(), currentActiveinterface.c_str());
             updateNWConnectivityStatus(currentActiveinterface.c_str(), true);
         }
 
         void XCastImplementation::onIPAddressChange(const string interface, const string ipversion, const string ipaddress, const Exchange::INetworkManager::IPStatus status)
         {
+            lock_guard<mutex> lck(_networkManagerCallbackLock);
             if (("IPv4" == ipversion) && (Exchange::INetworkManager::IP_ACQUIRED == status))
             {
                 bool isAcquired = false;
@@ -277,7 +324,8 @@ namespace WPEFramework
         {
             if (nullptr == _systemServicesPlugin)
             {
-                _systemServicesPlugin = service->QueryInterfaceByCallsign<WPEFramework::Exchange::ISystemServices>("org.rdk.System");
+                _systemServicesPlugin =
+                    service->QueryInterfaceByCallsign<WPEFramework::Exchange::ISystemServices>(XCAST_SYSTEM_CALLSIGN);
                 if (_systemServicesPlugin != nullptr)
                 {
                     registerSystemEventHandlers();
@@ -306,7 +354,7 @@ namespace WPEFramework
             {
                 if (success)
                 {
-                    m_friendlyName = std::move(friendlyName);
+                    setFriendlyName(friendlyName);
                 }
                 else
                 {
@@ -324,15 +372,16 @@ namespace WPEFramework
 
         void XCastImplementation::onFriendlyNameUpdateHandler(const string& friendlyName)
         {
+            lock_guard<mutex> lck(_systemServicesCallbackLock);
             LOGINFO("[Friendly Name Event] Msg[%s]", friendlyName.c_str());
 
             if (!friendlyName.empty())
             {
-                m_friendlyName = friendlyName;
-                LOGINFO("friendlyName[%s]",m_friendlyName.c_str());
-                std::thread friendlyNameChangeThread = std::thread(&XCastImplementation::threadSystemFriendlyNameChangeEvent,this);
-                friendlyNameChangeThread.detach();
-                LOGINFO("creating worker thread for threadFriendlyNameChangeEvent m_friendlyName[%s]",m_friendlyName.c_str());
+                setFriendlyName(friendlyName);
+                LOGINFO("friendlyName[%s]", friendlyName.c_str());
+                JsonObject params;
+                params["friendlyName"] = friendlyName.c_str();
+                dispatchEvent(PROCESS_FRIENDLY_NAME, "", params);
             }
         }
 
@@ -343,8 +392,9 @@ namespace WPEFramework
             {
                 enabledStatus = true;
             }
-            LOGINFO("Updating FriendlyName from Timer [%s] status[%x]",m_friendlyName.c_str(),enabledStatus);
-            enableCastService(m_friendlyName,enabledStatus);
+            const string currentFriendlyName = getFriendlyName();
+            LOGINFO("Updating FriendlyName from Timer [%s] status[%x]", currentFriendlyName.c_str(), enabledStatus);
+            enableCastService(currentFriendlyName, enabledStatus);
         }
 
         uint32_t XCastImplementation::Configure(PluginHost::IShell* service)
@@ -355,21 +405,27 @@ namespace WPEFramework
                 LOGINFO("Call initialise()");
                 _service = service;
                 _service->AddRef();
+                {
+                    lock_guard<mutex> lck(_powerEventQueueLock);
+                    _powerEventsAccepted = true;
+                }
                 InitializePowerManager(service);
                 Initialize(m_networkStandbyMode);
                 InitializeSystemServices(service);
                 InitializeAppManager(service);
-                InitializeAppActions(service);
                 if (Core::ERROR_NONE == updateSystemFriendlyName())
                 {
-                    LOGINFO("updateSystemFriendlyName successfully [%s]",m_friendlyName.c_str());
+                    LOGINFO("updateSystemFriendlyName successfully [%s]", getFriendlyName().c_str());
                 }
+                _service->Register(&_pluginStateNotification);
             }
             else if ((_service) && ( nullptr == service ))
             {
                 LOGINFO("Call deinitialise()");
                 Deinitialize();
-                _service->Release();
+                PluginHost::IShell* releasedService = _service;
+                _service = nullptr;
+                releasedService->Release();
             }
             else
             {
@@ -382,10 +438,10 @@ namespace WPEFramework
         void XCastImplementation::InitializePowerManager(PluginHost::IShell* service)
         {
             LOGINFO("Entering ...");
-            _powerManagerPlugin = PowerManagerInterfaceBuilder(_T("org.rdk.PowerManager"))
+            _powerManagerPlugin = PowerManagerInterfaceBuilder(_T(XCAST_POWER_MANAGER_CALLSIGN))
                 .withIShell(service)
-                .withRetryIntervalMS(200)
-                .withRetryCount(25)
+                .withRetryIntervalMS(XCAST_POWER_RETRY_INTERVAL_MS)
+                .withRetryCount(XCAST_POWER_RETRY_COUNT)
                 .createInterface();
 
             if (_powerManagerPlugin) {
@@ -403,7 +459,8 @@ namespace WPEFramework
         {
             if (nullptr == _networkManagerPlugin)
             {
-                _networkManagerPlugin = service->QueryInterfaceByCallsign<WPEFramework::Exchange::INetworkManager>("org.rdk.NetworkManager");
+                _networkManagerPlugin =
+                    service->QueryInterfaceByCallsign<WPEFramework::Exchange::INetworkManager>(XCAST_NETWORK_MANAGER_CALLSIGN);
                 if (_networkManagerPlugin != nullptr)
                 {
                     registerNetworkEventHandlers();
@@ -417,8 +474,7 @@ namespace WPEFramework
 
         void XCastImplementation::registerPowerEventHandlers()
         {
-            ASSERT (_powerManagerPlugin);
-            if(!_registeredPowerEventHandlers && _powerManagerPlugin) {
+            if (!_registeredPowerEventHandlers && _powerManagerPlugin) {
                 {
                     lock_guard<mutex> lck(_powerEventQueueLock);
                     _powerEventsAccepted = true;
@@ -448,12 +504,20 @@ namespace WPEFramework
                     LOGERR("Failed to register PowerManager event notifications: network standby[%x], power mode pre-change[%x]",
                         networkStandbyStatus, preChangeStatus);
                     if (Core::ERROR_NONE == networkStandbyStatus) {
-                        _powerManagerPlugin->Unregister(
+                        const Core::hresult status = _powerManagerPlugin->Unregister(
                             _pwrMgrNotification.baseInterface<Exchange::IPowerManager::INetworkStandbyModeChangedNotification>());
+                        if (Core::ERROR_NONE != status)
+                        {
+                            LOGERR("Failed to roll back INetworkStandbyModeChangedNotification: %x", status);
+                        }
                     }
                     if (Core::ERROR_NONE == preChangeStatus) {
-                        _powerManagerPlugin->Unregister(
+                        const Core::hresult status = _powerManagerPlugin->Unregister(
                             _pwrMgrNotification.baseInterface<Exchange::IPowerManager::IModePreChangeNotification>());
+                        if (Core::ERROR_NONE != status)
+                        {
+                            LOGERR("Failed to roll back IModePreChangeNotification: %x", status);
+                        }
                     }
                 }
             }
@@ -461,22 +525,37 @@ namespace WPEFramework
 
         void XCastImplementation::unregisterPowerEventHandlers()
         {
-            ASSERT (_powerManagerPlugin);
             if (_registeredPowerEventHandlers && _powerManagerPlugin) {
                 // PowerManager requires the pre-change client to be removed before unregistering the notification.
                 {
                     lock_guard<mutex> lck(_powerManagerLock);
                     if (_preChangeClientAdded) {
-                        _powerManagerPlugin->RemovePowerModePreChangeClient(_preChangeClientId);
-                        _preChangeClientAdded = false;
-                        LOGINFO("PowerModePreChange client removed");
+                        const Core::hresult status =
+                            _powerManagerPlugin->RemovePowerModePreChangeClient(_preChangeClientId);
+                        if (Core::ERROR_NONE == status)
+                        {
+                            _preChangeClientAdded = false;
+                            LOGINFO("PowerModePreChange client removed");
+                        }
+                        else
+                        {
+                            LOGERR("Failed to remove PowerModePreChange client: %x", status);
+                        }
                     }
                 }
                 // Unregister outside _powerManagerLock: it waits for an in-flight callback that may need the lock.
-                _powerManagerPlugin->Unregister(_pwrMgrNotification.baseInterface<Exchange::IPowerManager::IModePreChangeNotification>());
-                LOGINFO("IModePreChangeNotification event unregistered");
-                _powerManagerPlugin->Unregister(_pwrMgrNotification.baseInterface<Exchange::IPowerManager::INetworkStandbyModeChangedNotification>());
-                LOGINFO("INetworkStandbyModeChangedNotification event unregistered");
+                Core::hresult status = _powerManagerPlugin->Unregister(
+                    _pwrMgrNotification.baseInterface<Exchange::IPowerManager::IModePreChangeNotification>());
+                if (Core::ERROR_NONE != status)
+                {
+                    LOGERR("Failed to unregister IModePreChangeNotification: %x", status);
+                }
+                status = _powerManagerPlugin->Unregister(
+                    _pwrMgrNotification.baseInterface<Exchange::IPowerManager::INetworkStandbyModeChangedNotification>());
+                if (Core::ERROR_NONE != status)
+                {
+                    LOGERR("Failed to unregister INetworkStandbyModeChangedNotification: %x", status);
+                }
                 _registeredPowerEventHandlers = false;
             }
         }
@@ -502,8 +581,11 @@ namespace WPEFramework
             if ( _networkManagerPlugin )
             {
                 // Unregister should be called unconditionally. If not registered, it should be no-op
-                _networkManagerPlugin->Unregister(&_networkManagerNotification);
-                LOGINFO("INetworkManager::Unregister event unregistered");
+                const Core::hresult status = _networkManagerPlugin->Unregister(&_networkManagerNotification);
+                if (Core::ERROR_NONE != status)
+                {
+                    LOGERR("Failed to unregister INetworkManager notifications: %x", status);
+                }
             }
         }
 
@@ -528,8 +610,11 @@ namespace WPEFramework
             if (_systemServicesPlugin)
             {
                 // Unregister should be called unconditionally. If not registered, it should be no-op
-                _systemServicesPlugin->Unregister(&_systemServicesNotification);
-                LOGINFO("ISystemServices::Unregister event unregistered");
+                const Core::hresult status = _systemServicesPlugin->Unregister(&_systemServicesNotification);
+                if (Core::ERROR_NONE != status)
+                {
+                    LOGERR("Failed to unregister ISystemServices notifications: %x", status);
+                }
             }
         }
 
@@ -537,7 +622,8 @@ namespace WPEFramework
         {
             if (nullptr == _appManagerPlugin)
             {
-                _appManagerPlugin = service->QueryInterfaceByCallsign<WPEFramework::Exchange::IAppManager>("org.rdk.AppManager");
+                _appManagerPlugin =
+                    service->QueryInterfaceByCallsign<WPEFramework::Exchange::IAppManager>(XCAST_APP_MANAGER_CALLSIGN);
                 if (_appManagerPlugin != nullptr)
                 {
                     registerAppManagerEventHandlers();
@@ -545,6 +631,60 @@ namespace WPEFramework
                 else
                 {
                     LOGERR("Failed to get AppManager instance");
+                }
+            }
+        }
+
+        void XCastImplementation::onPluginActivated(const string& callsign, PluginHost::IShell* plugin)
+        {
+            if (plugin == nullptr)
+            {
+                return;
+            }
+
+            lock_guard<mutex> lck(_pluginStateCallbackLock);
+            if ((callsign == XCAST_SYSTEM_CALLSIGN) && (_systemServicesPlugin == nullptr))
+            {
+                InitializeSystemServices(_service);
+            }
+            else if ((callsign == XCAST_NETWORK_MANAGER_CALLSIGN) && (_networkManagerPlugin == nullptr))
+            {
+                InitializeNetworkManager(_service);
+            }
+            else if ((callsign == XCAST_APP_MANAGER_CALLSIGN) && (_appManagerPlugin == nullptr))
+            {
+                InitializeAppManager(_service);
+            }
+        }
+
+        void XCastImplementation::onPluginDeactivated(const string& callsign, PluginHost::IShell*)
+        {
+            lock_guard<mutex> lck(_pluginStateCallbackLock);
+            if (callsign == XCAST_SYSTEM_CALLSIGN)
+            {
+                lock_guard<mutex> callbackLck(_systemServicesCallbackLock);
+                if (_systemServicesPlugin != nullptr)
+                {
+                    _systemServicesPlugin->Release();
+                    _systemServicesPlugin = nullptr;
+                }
+            }
+            else if (callsign == XCAST_NETWORK_MANAGER_CALLSIGN)
+            {
+                lock_guard<mutex> callbackLck(_networkManagerCallbackLock);
+                if (_networkManagerPlugin != nullptr)
+                {
+                    _networkManagerPlugin->Release();
+                    _networkManagerPlugin = nullptr;
+                }
+            }
+            else if (callsign == XCAST_APP_MANAGER_CALLSIGN)
+            {
+                lock_guard<mutex> callbackLck(_appManagerCallbackLock);
+                if (_appManagerPlugin != nullptr)
+                {
+                    _appManagerPlugin->Release();
+                    _appManagerPlugin = nullptr;
                 }
             }
         }
@@ -569,8 +709,11 @@ namespace WPEFramework
         {
             if (_appManagerPlugin)
             {
-                _appManagerPlugin->Unregister(&_appManagerNotification);
-                LOGINFO("IAppManager::Unregister event unregistered");
+                const Core::hresult status = _appManagerPlugin->Unregister(&_appManagerNotification);
+                if (Core::ERROR_NONE != status)
+                {
+                    LOGERR("Failed to unregister IAppManager notifications: %x", status);
+                }
             }
         }
 
@@ -646,22 +789,13 @@ namespace WPEFramework
             m_xcast_manager->applicationStateChanged(appName, appstate, appInstanceId, errorStr);
         }
 
-        void XCastImplementation::InitializeAppActions(PluginHost::IShell* service)
-        {
-            if (nullptr == _appActionsPlugin)
-            {
-                _appActionsPlugin = service->QueryInterfaceByCallsign<WPEFramework::Exchange::IAppActions>("org.rdk.AppActions");
-                if (nullptr == _appActionsPlugin)
-                {
-                    LOGERR("Failed to get AppActions instance");
-                }
-            }
-        }
-
         void XCastImplementation::notifyAppActions(const string& appId, const string& appContentData)
         {
             LOGWARN("AppActions notifyAppActions appId: %s", appId.c_str());
-            if (_appActionsPlugin)
+            Exchange::IAppActions* appActionsPlugin =
+                (_service != nullptr) ?
+                _service->QueryInterfaceByCallsign<Exchange::IAppActions>(XCAST_APP_ACTIONS_CALLSIGN) : nullptr;
+            if (appActionsPlugin)
             {
                 string actionIntent;
                 JsonObject actionRequest;
@@ -677,12 +811,13 @@ namespace WPEFramework
                 actionRequest["actionData"] = actionRequestData;
                 actionRequest.ToString(actionIntent);
 
-                Core::hresult result = _appActionsPlugin->ActionStart("DIAL", actionIntent, appId);
+                const Core::hresult result = appActionsPlugin->ActionStart("DIAL", actionIntent, appId);
                 if (Core::ERROR_NONE != result)
                 {
                     LOGERR("AppActions::ActionStart failed for app[%s] intent[%s], Error[%x]",
                         appId.c_str(), actionIntent.c_str(), result);
                 }
+                appActionsPlugin->Release();
             }
             else
             {
@@ -697,8 +832,7 @@ namespace WPEFramework
             PowerState pwrStatePrev = WPEFramework::Exchange::IPowerManager::POWER_STATE_UNKNOWN;
             bool nwStandby = false;
 
-            ASSERT (_powerManagerPlugin);
-            if (_powerManagerPlugin){
+            if (_powerManagerPlugin) {
                 retStatus = _powerManagerPlugin->GetPowerState(pwrStateCur, pwrStatePrev);
                 if (Core::ERROR_NONE == retStatus)
                 {
@@ -772,7 +906,8 @@ namespace WPEFramework
 
         void XCastImplementation::handlePowerModePreChange(const PowerEvent& event)
         {
-            LOGINFO("[%d] -- > [%d] transactionId[%d] m_standbyBehavior:%d", event.currentState, event.newState, event.transactionId, m_standbyBehavior);
+            LOGINFO("[%d] -- > [%d] transactionId[%d] m_standbyBehavior:%d", event.currentState, event.newState,
+                    event.transactionId, m_standbyBehavior.load());
             if ((WPEFramework::Exchange::IPowerManager::POWER_STATE_STANDBY_DEEP_SLEEP == event.newState) ||
                 (WPEFramework::Exchange::IPowerManager::POWER_STATE_OFF == event.newState))
             {
@@ -795,12 +930,12 @@ namespace WPEFramework
             if (m_standbyBehavior == false)
             {
                 bool enabledStatus = false;
-                LOGINFO("m_xcastEnable:[%u] , newState:[%d] ", m_xcastEnable, event.newState);
+                LOGINFO("m_xcastEnable:[%u] , newState:[%d] ", m_xcastEnable.load(), event.newState);
                 if (m_xcastEnable && (WPEFramework::Exchange::IPowerManager::POWER_STATE_ON == event.newState))
                 {
                     enabledStatus = true;
                 }
-                enableCastService(m_friendlyName, enabledStatus);
+                enableCastService(getFriendlyName(), enabledStatus);
             }
 
             stopPowerDelayMonitor(event.transactionId);
@@ -920,11 +1055,11 @@ namespace WPEFramework
 
         void XCastImplementation::stopPowerEventProcessing()
         {
-            unregisterPowerEventHandlers();
             {
                 lock_guard<mutex> lck(_powerEventQueueLock);
                 _powerEventsAccepted = false;
                 _powerEventQueue.clear();
+                _powerEventJobQueued = false;
             }
             // Wait for any in-flight power event handler to finish.
             lock_guard<mutex> handlerLck(_powerEventHandlerLock);
@@ -956,13 +1091,23 @@ namespace WPEFramework
         void XCastImplementation::onXcastApplicationStopRequest(string appName, string appId)
         {
             LOGINFO("[EVENT] appName[%s], appId[%s]",appName.c_str(),appId.c_str());
-            if (_appManagerPlugin)
+            Exchange::IAppManager* appManagerPlugin = nullptr;
             {
-                Core::hresult result = _appManagerPlugin->KillApp(appId);
+                lock_guard<mutex> lck(_appManagerCallbackLock);
+                if (_appManagerPlugin != nullptr)
+                {
+                    appManagerPlugin = _appManagerPlugin;
+                    appManagerPlugin->AddRef();
+                }
+            }
+            if (appManagerPlugin != nullptr)
+            {
+                const Core::hresult result = appManagerPlugin->KillApp(appId);
                 if (Core::ERROR_NONE != result)
                 {
                     LOGERR("IAppManager::KillApp failed for app[%s], Error[%x]", appId.c_str(), result);
                 }
+                appManagerPlugin->Release();
             }
             else
             {
@@ -977,13 +1122,23 @@ namespace WPEFramework
         void XCastImplementation::onXcastApplicationHideRequest(string appName, string appId)
         {
             LOGINFO("[EVENT] appName[%s], appId[%s]",appName.c_str(),appId.c_str());
-            if (_appManagerPlugin)
+            Exchange::IAppManager* appManagerPlugin = nullptr;
             {
-                Core::hresult result = _appManagerPlugin->CloseApp(appId);
+                lock_guard<mutex> lck(_appManagerCallbackLock);
+                if (_appManagerPlugin != nullptr)
+                {
+                    appManagerPlugin = _appManagerPlugin;
+                    appManagerPlugin->AddRef();
+                }
+            }
+            if (appManagerPlugin != nullptr)
+            {
+                const Core::hresult result = appManagerPlugin->CloseApp(appId);
                 if (Core::ERROR_NONE != result)
                 {
                     LOGERR("IAppManager::CloseApp failed for app[%s], Error[%x]", appId.c_str(), result);
                 }
+                appManagerPlugin->Release();
             }
             else
             {
@@ -1039,7 +1194,7 @@ namespace WPEFramework
                 status = m_xcast_manager->initialize(_service, interface, m_networkStandbyMode);
                 if( true == status)
                 {
-                    m_activeInterfaceName = getInterfaceNameToType(interface);
+                    setActiveInterface(getInterfaceNameToType(interface));
                 }
             }
             LOGINFO("GDialService[%u]IF[%s]IP[%s]",status,interface.c_str(),ipaddress.c_str());
@@ -1063,7 +1218,16 @@ namespace WPEFramework
 
             InitializeNetworkManager(_service);
 
-            if (nullptr == _networkManagerPlugin)
+            Exchange::INetworkManager* networkManagerPlugin = nullptr;
+            {
+                lock_guard<mutex> lck(_networkManagerCallbackLock);
+                if (_networkManagerPlugin != nullptr)
+                {
+                    networkManagerPlugin = _networkManagerPlugin;
+                    networkManagerPlugin->AddRef();
+                }
+            }
+            if (nullptr == networkManagerPlugin)
             {
                 LOGINFO("WARN::Unable to get Network plugin handle not yet");
                 return false;
@@ -1071,7 +1235,7 @@ namespace WPEFramework
 
             uint32_t rc = Core::ERROR_GENERAL;
             Exchange::INetworkManager::InterfaceType interfaceType = Exchange::INetworkManager::INTERFACE_TYPE_UNKNOWN;
-            rc = _networkManagerPlugin->GetPrimaryInterface(interface, interfaceType);
+            rc = networkManagerPlugin->GetPrimaryInterface(interface, interfaceType);
 
             if (Core::ERROR_NONE != rc)
             {
@@ -1082,7 +1246,7 @@ namespace WPEFramework
                 Exchange::INetworkManager::IPAddress address{};
 
                 LOGINFO("Primary Interface is [%s]",interface.c_str());
-                rc = _networkManagerPlugin->GetIPSettings(interface, "IPv4", address);
+                rc = networkManagerPlugin->GetIPSettings(interface, "IPv4", address);
 
                 if (Core::ERROR_NONE != rc)
                 {
@@ -1118,6 +1282,7 @@ namespace WPEFramework
                     }
                 }
             }
+            networkManagerPlugin->Release();
             LOGINFO("Exiting ...");
             return returnValue;
         }
@@ -1125,6 +1290,7 @@ namespace WPEFramework
         void XCastImplementation::updateNWConnectivityStatus(std::string nwInterface, bool nwConnected, std::string ipaddress)
         {
             std::string mappedInterface = getInterfaceNameToType(nwInterface);
+            const std::string activeInterface = getActiveInterface();
             bool status = false;
 
             LOGINFO("Interface[%s]Mapped[%s] Connected[%u] IP[%s]",nwInterface.c_str(),mappedInterface.c_str(),nwConnected,ipaddress.c_str());
@@ -1150,8 +1316,8 @@ namespace WPEFramework
             {
                 if (status)
                 {
-                    if ((0 != mappedInterface.compare(m_activeInterfaceName)) ||
-                        ((0 == mappedInterface.compare(m_activeInterfaceName)) && !ipaddress.empty()))
+                    if ((0 != mappedInterface.compare(activeInterface)) ||
+                        ((0 == mappedInterface.compare(activeInterface)) && !ipaddress.empty()))
                     {
                         if (m_xcast_manager)
                         {
@@ -1188,7 +1354,7 @@ namespace WPEFramework
 
             if (nullptr != m_xcast_manager)
             {
-                LOGINFO("isDynamicRegistrationsRequired[%u]",m_isDynamicRegistrationsRequired);
+                LOGINFO("isDynamicRegistrationsRequired[%u]", m_isDynamicRegistrationsRequired.load());
                 if (m_isDynamicRegistrationsRequired)
                 {
                     std::vector<DynamicAppConfig*> appConfigList;
@@ -1198,7 +1364,10 @@ namespace WPEFramework
                     LOGINFO("> calling registerApplications");
                     m_xcast_manager->registerApplications (appConfigList);
                 }
-                m_xcast_manager->enableCastService(friendlyNameCache,xcastEnableCache);
+                string cachedFriendlyName;
+                bool cachedEnableState = false;
+                getCastServiceCache(cachedFriendlyName, cachedEnableState);
+                m_xcast_manager->enableCastService(cachedFriendlyName, cachedEnableState);
             }
             LOGINFO("Timer still active ? %d ",m_locateCastTimer.isActive());
             LOGINFO("Timer Exiting ...");
@@ -1211,9 +1380,8 @@ namespace WPEFramework
             {
                 m_xcast_manager->enableCastService(friendlyname,enableService);
             }
-            xcastEnableCache = enableService;
-            friendlyNameCache = std::move(friendlyname);
-            return 0;
+            setCastServiceCache(friendlyname, enableService);
+            return Core::ERROR_NONE;
         }
 
         void XCastImplementation::startTimer(int interval)
@@ -1251,12 +1419,32 @@ namespace WPEFramework
                 processPowerEvents();
                 return;
             }
+            if (PROCESS_FRIENDLY_NAME == event)
+            {
+                lock_guard<mutex> handlerLck(_powerEventHandlerLock);
+                bool accepted = false;
+                {
+                    lock_guard<mutex> lck(_powerEventQueueLock);
+                    accepted = _powerEventsAccepted;
+                }
+                if (accepted)
+                {
+                    threadSystemFriendlyNameChangeEvent();
+                }
+                return;
+            }
 
+            std::vector<Exchange::IXCast::INotification*> notifications;
             _adminLock.Lock();
+            for (Exchange::IXCast::INotification* notification : _xcastNotification)
+            {
+                notification->AddRef();
+                notifications.push_back(notification);
+            }
+            _adminLock.Unlock();
 
             LOGINFO("Event[%d] callsign[%s]", event, callsign.c_str());
-            std::list<Exchange::IXCast::INotification*>::iterator index(_xcastNotification.begin());
-            while (index != _xcastNotification.end())
+            for (Exchange::IXCast::INotification* notification : notifications)
             {
                 switch(event)
                 {
@@ -1266,50 +1454,48 @@ namespace WPEFramework
                         string strPayLoad = params["strPayLoad"].String();
                         string strQuery = params["strQuery"].String();
                         string strAddDataUrl = params["strAddDataUrl"].String();
-                        (*index)->OnApplicationLaunchRequestWithParam(appName,strPayLoad,strQuery,strAddDataUrl);
+                        notification->OnApplicationLaunchRequestWithParam(appName,strPayLoad,strQuery,strAddDataUrl);
                     }
                     break;
                     case LAUNCH_REQUEST:
                     {
                         string appName = params["appName"].String();
                         string parameter = params["parameter"].String();
-                        (*index)->OnApplicationLaunchRequest(appName,parameter);
+                        notification->OnApplicationLaunchRequest(appName,parameter);
                     }
                     break;
                     case STOP_REQUEST:
                     {
                         string appName = params["appName"].String();
                         string appId = params["appId"].String();
-                        (*index)->OnApplicationStopRequest(appName,appId);
+                        notification->OnApplicationStopRequest(appName,appId);
                     }
                     break;
                     case HIDE_REQUEST:
                     {
                         string appName = params["appName"].String();
                         string appId = params["appId"].String();
-                        (*index)->OnApplicationHideRequest(appName,appId);
+                        notification->OnApplicationHideRequest(appName,appId);
                     }
                     break;
                     case STATE_REQUEST:
                     {
                         string appName = params["appName"].String();
                         string appId = params["appId"].String();
-                        (*index)->OnApplicationStateRequest(appName,appId);
+                        notification->OnApplicationStateRequest(appName,appId);
                     }
                     break;
                     case RESUME_REQUEST:
                     {
                         string appName = params["appName"].String();
                         string appId = params["appId"].String();
-                        (*index)->OnApplicationResumeRequest(appName,appId);
+                        notification->OnApplicationResumeRequest(appName,appId);
                     }
                     break;
                     default: break;
                 }
-                ++index;
+                notification->Release();
             }
-
-            _adminLock.Unlock();
         }
 
         void XCastImplementation::dumpDynamicAppCacheList(string strListName, std::vector<DynamicAppConfig*>& appConfigList)
@@ -1427,7 +1613,7 @@ namespace WPEFramework
                 m_xcast_manager->setNetworkStandbyMode(networkStandbyMode);
                 m_networkStandbyMode = networkStandbyMode;
             }
-            return 0;
+            return Core::ERROR_NONE;
         }
 
         Core::hresult XCastImplementation::SetManufacturerName(const string &manufacturername, Exchange::IXCast::XCastSuccess &success)
@@ -1512,8 +1698,8 @@ namespace WPEFramework
             {
                 isEnabled = true;
             }
-            LOGINFO("m_xcastEnable[%d], isEnabled[%d]" , m_xcastEnable, isEnabled);
-            enableCastService(m_friendlyName,isEnabled);
+            LOGINFO("m_xcastEnable[%d], isEnabled[%d]" , m_xcastEnable.load(), isEnabled);
+            enableCastService(getFriendlyName(),isEnabled);
             if (currentNetworkStandbyMode != m_networkStandbyMode) {
                 SetNetworkStandbyMode(m_networkStandbyMode);
             }
@@ -1523,8 +1709,8 @@ namespace WPEFramework
 
         Core::hresult XCastImplementation::GetEnabled(bool &enabled , bool &success )
         {
-            LOGINFO("m_xcastEnable [%d]",m_xcastEnable);
-            enabled = m_xcastEnable;
+            LOGINFO("m_xcastEnable [%d]", m_xcastEnable.load());
+            enabled = m_xcastEnable.load();
             success = true;
             return Core::ERROR_NONE;
         }
@@ -1549,14 +1735,14 @@ namespace WPEFramework
             }
             m_standbyBehavior = enabled;
             success.success = true;
-            LOGINFO("m_standbyBehavior[%d]", m_standbyBehavior);
+            LOGINFO("m_standbyBehavior[%d]", m_standbyBehavior.load());
             return Core::ERROR_NONE;
         }
 
         Core::hresult XCastImplementation::GetStandbyBehavior(Exchange::IXCast::StandbyBehavior &standbybehavior, bool &success)
         {
-            LOGINFO("m_standbyBehavior[%d]",m_standbyBehavior);
-            if(m_standbyBehavior)
+            LOGINFO("m_standbyBehavior[%d]", m_standbyBehavior.load());
+            if(m_standbyBehavior.load())
                 standbybehavior = Exchange::IXCast::StandbyBehavior::ACTIVE;
             else
                 standbybehavior = Exchange::IXCast::StandbyBehavior::INACTIVE;
@@ -1573,12 +1759,12 @@ namespace WPEFramework
             bool enabledStatus = false;
             if (!friendlyname.empty())
             {
-                m_friendlyName = friendlyname;
+                setFriendlyName(friendlyname);
                 if (m_xcastEnable && ( (m_standbyBehavior == true) || ((m_standbyBehavior == false)&&(m_powerState == WPEFramework::Exchange::IPowerManager::POWER_STATE_ON))))
                 {
                     enabledStatus = true;
                 }
-                enableCastService(m_friendlyName,enabledStatus);
+                enableCastService(friendlyname, enabledStatus);
                 success.success = true;
                 result = Core::ERROR_NONE;
             }
@@ -1587,8 +1773,8 @@ namespace WPEFramework
 
         Core::hresult XCastImplementation::GetFriendlyName(string &friendlyname , bool &success )
         {
-            LOGINFO("m_friendlyName[%s]",m_friendlyName.c_str());
-            friendlyname = m_friendlyName;
+            friendlyname = getFriendlyName();
+            LOGINFO("m_friendlyName[%s]", friendlyname.c_str());
             success = true;
             return Core::ERROR_NONE;
         }
@@ -1621,7 +1807,8 @@ namespace WPEFramework
                     //Delete the old unwanted item here.
                     DynamicAppConfig* pDynamicAppConfigOld = m_appConfigCache[indexToDelete];
                     m_appConfigCache.erase (m_appConfigCache.begin()+indexToDelete);
-                    free (pDynamicAppConfigOld); pDynamicAppConfigOld = NULL;
+                    free (pDynamicAppConfigOld);
+                    pDynamicAppConfigOld = nullptr;
                 }
                 entriesTodelete.clear();
             }
@@ -1716,7 +1903,8 @@ namespace WPEFramework
         Core::hresult XCastImplementation::RegisterApplications(Exchange::IXCast::IApplicationInfoIterator* const appInfoList, Exchange::IXCast::XCastSuccess &success)
         {
             LOGINFO("Entering ...");
-            enableCastService(m_friendlyName,false);
+            const string currentFriendlyName = getFriendlyName();
+            enableCastService(currentFriendlyName,false);
             m_isDynamicRegistrationsRequired = true;
             updateDynamicAppCache(appInfoList);
             std::vector<DynamicAppConfig*> appConfigList;
@@ -1731,11 +1919,12 @@ namespace WPEFramework
                 m_xcast_manager->registerApplications(m_appConfigCache);
             }
 
-            LOGINFO("m_xcastEnable[%d] m_standbyBehavior[%d] m_powerState[%d]", m_xcastEnable, m_standbyBehavior, m_powerState.load());
+            LOGINFO("m_xcastEnable[%d] m_standbyBehavior[%d] m_powerState[%d]",
+                    m_xcastEnable.load(), m_standbyBehavior.load(), m_powerState.load());
             /*Reenabling cast service after registering Applications*/
             if (m_xcastEnable && ( (m_standbyBehavior == true) || ((m_standbyBehavior == false)&&(m_powerState == WPEFramework::Exchange::IPowerManager::POWER_STATE_ON))))
             {
-                enableCastService(m_friendlyName,true);
+                enableCastService(currentFriendlyName,true);
             }
             else {
                 LOGINFO("CastService not enabled");
@@ -1750,7 +1939,8 @@ namespace WPEFramework
             LOGINFO("Entering ...");
             auto returnStatus = false;
             /*Disable cast service before registering Applications*/
-            enableCastService(m_friendlyName,false);
+            const string currentFriendlyName = getFriendlyName();
+            enableCastService(currentFriendlyName,false);
             m_isDynamicRegistrationsRequired = true;
 
             std::vector<string> appsToDelete;
@@ -1773,11 +1963,12 @@ namespace WPEFramework
                 m_xcast_manager->registerApplications(appConfigList);
             }
 
-            LOGINFO("m_xcastEnable[%d] m_standbyBehavior[%d] m_powerState[%d]", m_xcastEnable, m_standbyBehavior, m_powerState.load());
+            LOGINFO("m_xcastEnable[%d] m_standbyBehavior[%d] m_powerState[%d]",
+                    m_xcastEnable.load(), m_standbyBehavior.load(), m_powerState.load());
             /*Reenabling cast service after registering Applications*/
             if (m_xcastEnable && ( (m_standbyBehavior == true) || ((m_standbyBehavior == false)&&(m_powerState == WPEFramework::Exchange::IPowerManager::POWER_STATE_ON))))
             {
-                enableCastService(m_friendlyName,true);
+                enableCastService(currentFriendlyName,true);
             }
             else {
                 LOGINFO("CastService not enabled");
@@ -1809,8 +2000,6 @@ namespace WPEFramework
 
             if ((WPEFramework::Exchange::IPowerManager::POWER_STATE_OFF != new_powerState) && (cur_powerState != new_powerState))
             {
-                ASSERT (_powerManagerPlugin);
-
                 if (_powerManagerPlugin)
                 {
                     status = _powerManagerPlugin->SetPowerState(0, new_powerState, "random");

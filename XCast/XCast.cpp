@@ -88,11 +88,17 @@ namespace WPEFramework
                     else
                     {
                         LOGINFO("XCastImpl Initialise() successfully");
-                        // Register for notifications
-                        _xcast->Register(&_xcastNotification);
-                        // Invoking Plugin API register to wpeframework
-                        Exchange::JXCast::Register(*this, _xcast);
-                        m_notificationRegistered = true;
+                        const Core::hresult registerStatus = _xcast->Register(&_xcastNotification);
+                        if (Core::ERROR_NONE != registerStatus)
+                        {
+                            LOGERR("Failed to register XCast notifications: %x", registerStatus);
+                            message = _T("XCast notification registration failed");
+                        }
+                        else
+                        {
+                            Exchange::JXCast::Register(*this, _xcast);
+                            m_notificationRegistered = true;
+                        }
                     }
                 }
                 else
@@ -120,12 +126,24 @@ namespace WPEFramework
             LOGINFO("XCast::Deinitialize: service = %p", service);
             SYSLOG(Logging::Shutdown, (string(_T("XCast::Deinitialize"))));
 
+            if (nullptr != _service)
+            {
+                PluginHost::IShell* pluginService = _service;
+                _service = nullptr;
+                pluginService->Unregister(&_xcastNotification);
+                pluginService->Release();
+            }
+
             if (nullptr != _xcast)
             {
                 if (m_notificationRegistered)
                 {
                     Exchange::JXCast::Unregister(*this);
-                    _xcast->Unregister(&_xcastNotification);
+                    const Core::hresult unregisterStatus = _xcast->Unregister(&_xcastNotification);
+                    if (Core::ERROR_NONE != unregisterStatus)
+                    {
+                        LOGERR("Failed to unregister XCast notifications: %x", unregisterStatus);
+                    }
                     m_notificationRegistered = false;
                 }
 
@@ -147,6 +165,7 @@ namespace WPEFramework
                 // Stop processing:
                 RPC::IRemoteConnection *connection = service->RemoteConnection(_connectionId);
                 VARIABLE_IS_NOT_USED uint32_t result = _xcast->Release();
+                _xcast = nullptr;
 
                 // It should have been the last reference we are releasing,
                 // so it should endup in a DESTRUCTION_SUCCEEDED, if not we
@@ -160,15 +179,6 @@ namespace WPEFramework
                     connection->Terminate();
                     connection->Release();
                 }
-                _xcast = nullptr;
-            }
-
-            // Make sure the Activated and Deactivated are no longer called before we start cleaning up..
-            if (nullptr != _service)
-            {
-                _service->Unregister(&_xcastNotification);
-                _service->Release();
-                _service = nullptr;
             }
             _connectionId = 0;
             SYSLOG(Logging::Shutdown, (string(_T("XCast de-initialised"))));

@@ -99,9 +99,7 @@ public:
      */
     int isGDialStarted();
 
-    void setService(XCastNotifier * service){
-        m_observer = service;
-    }
+    void setService(XCastNotifier* service);
 private:
     //Internal methods
     XCastNotifier * m_observer;

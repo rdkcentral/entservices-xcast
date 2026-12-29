@@ -49,8 +49,6 @@
 #include "PowerManagerInterface.h"
 
 
-#define SYSTEM_CALLSIGN "org.rdk.System"
-#define SYSTEM_CALLSIGN_VER SYSTEM_CALLSIGN".1"
 #define SECURITY_TOKEN_LEN_MAX 1024
 
 using PowerState = WPEFramework::Exchange::IPowerManager::PowerState;
@@ -80,7 +78,8 @@ namespace WPEFramework
                     STATE_REQUEST,
                     RESUME_REQUEST,
                     UPDATE_POWERSTATE,
-                    PROCESS_POWER_EVENTS
+                    PROCESS_POWER_EVENTS,
+                    PROCESS_FRIENDLY_NAME
             };
  
              static XCastImplementation *instance(XCastImplementation *XCastImpl = nullptr);
@@ -133,6 +132,35 @@ namespace WPEFramework
             };
 
         private:
+            class PluginStateNotification : public PluginHost::IPlugin::INotification
+            {
+                public:
+                    explicit PluginStateNotification(XCastImplementation& parent) : _parent(parent) {}
+                    ~PluginStateNotification() override = default;
+
+                    void Activated(const string& callsign, PluginHost::IShell* plugin) override
+                    {
+                        _parent.onPluginActivated(callsign, plugin);
+                    }
+
+                    void Deactivated(const string& callsign, PluginHost::IShell* plugin) override
+                    {
+                        _parent.onPluginDeactivated(callsign, plugin);
+                    }
+
+                    void Unavailable(const string& callsign, PluginHost::IShell* plugin) override
+                    {
+                        _parent.onPluginDeactivated(callsign, plugin);
+                    }
+
+                    BEGIN_INTERFACE_MAP(PluginStateNotification)
+                    INTERFACE_ENTRY(PluginHost::IPlugin::INotification)
+                    END_INTERFACE_MAP
+
+                private:
+                    XCastImplementation& _parent;
+            };
+
             class PowerManagerNotification : public Exchange::IPowerManager::INetworkStandbyModeChangedNotification,
                                                      public Exchange::IPowerManager::IModePreChangeNotification {
                 private:
@@ -311,8 +339,9 @@ namespace WPEFramework
             static XCastManager* m_xcast_manager;
             TpTimer m_locateCastTimer;
             
-            WPEFramework::JSONRPC::LinkType<WPEFramework::Core::JSON::IElement> *m_SystemPluginObj = NULL;
             PluginHost::IShell* _service;
+            Core::Sink<PluginStateNotification> _pluginStateNotification;
+            std::mutex _pluginStateCallbackLock;
 
             struct PowerEvent {
                 enum Type { PRE_CHANGE, NETWORK_STANDBY_CHANGED };
@@ -326,8 +355,8 @@ namespace WPEFramework
             PowerManagerInterfaceRef _powerManagerPlugin;
             Core::Sink<PowerManagerNotification> _pwrMgrNotification;
             std::atomic<PowerState> m_powerState;
-            static bool m_xcastEnable;
-            static bool m_standbyBehavior;
+            static std::atomic<bool> m_xcastEnable;
+            static std::atomic<bool> m_standbyBehavior;
             std::atomic<bool> m_networkStandbyMode;
             bool _registeredPowerEventHandlers;
             // Guards _powerManagerPlugin and the pre-change client id/flag against Deinitialize().
@@ -340,7 +369,7 @@ namespace WPEFramework
             std::deque<PowerEvent> _powerEventQueue;
             bool _powerEventJobQueued;
             bool _powerEventsAccepted;
-            // Held while a power event is being handled; Deinitialize() takes it to wait for completion.
+            // Held while an asynchronous state event is being handled; Deinitialize() waits for completion.
             std::mutex _powerEventHandlerLock;
             // Set once the cast service is torn down ahead of deep sleep; cleared when restarted.
             std::atomic<bool> _castSuspended;
@@ -378,8 +407,8 @@ namespace WPEFramework
             // Serializes in-flight OnAppLifecycleStateChanged callbacks with Deinitialize's teardown
             // of m_xcast_manager/_appManagerPlugin to prevent a use-after-free.
             std::mutex _appManagerCallbackLock;
-
-            Exchange::IAppActions* _appActionsPlugin;
+            std::mutex _networkManagerCallbackLock;
+            std::mutex _systemServicesCallbackLock;
 
             void dumpDynamicAppCacheList(string strListName, std::vector<DynamicAppConfig*>& appConfigList);
             bool deleteFromDynamicAppCache(vector<string>& appsToDelete);
@@ -428,8 +457,9 @@ namespace WPEFramework
                 const Exchange::IAppManager::AppLifecycleState newState,
                 const Exchange::IAppManager::AppLifecycleState oldState,
                 const Exchange::IAppManager::AppErrorReason errorReason);
+            void onPluginActivated(const string& callsign, PluginHost::IShell* plugin);
+            void onPluginDeactivated(const string& callsign, PluginHost::IShell* plugin);
 
-            void InitializeAppActions(PluginHost::IShell* service);
             void notifyAppActions(const string& appId, const string& appContentData);
             
             void onXcastUpdatePowerStateRequest(string powerState);

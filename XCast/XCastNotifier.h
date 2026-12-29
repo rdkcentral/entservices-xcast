@@ -16,8 +16,7 @@
 * See the License for the specific language governing permissions and
 * limitations under the License.
 **/
-#ifndef XCAST_NOTIFIER_H
-#define XCAST_NOTIFIER_H
+#pragma once
 
 /**
 * Abstract class for Notification.
@@ -34,4 +33,3 @@ public:
     virtual void onXcastApplicationStateRequest(string appName, string appID)=0;
     virtual void onXcastUpdatePowerStateRequest(string powerState)=0;
 };
-#endif
