@@ -193,16 +193,16 @@ namespace WPEFramework
                     ~NetworkManagerNotification() override = default;
 
                 public:
-                    void onActiveInterfaceChange(const string prevActiveInterface, const string currentActiveinterface) override
+                    void onActiveInterfaceChange(const string& prevActiveInterface, const string& currentActiveinterface) override
                     {
                         LOGINFO("Active interface changed [%s] -- > [%s]",prevActiveInterface.c_str(), currentActiveinterface.c_str());
-                        _parent.onActiveInterfaceChange(std::move(prevActiveInterface), std::move(currentActiveinterface));
+                        _parent.onActiveInterfaceChange(prevActiveInterface, currentActiveinterface);
                     }
 
-                    void onIPAddressChange(const string interface, const string ipversion, const string ipaddress, const Exchange::INetworkManager::IPStatus status) override
+                    void onIPAddressChange(const string& interface, const string& ipversion, const string& ipaddress, const Exchange::INetworkManager::IPStatus status) override
                     {
                         LOGINFO("IP Address changed: Interface [%s] IP Version [%s] Address [%s] Status [%d]", interface.c_str(), ipversion.c_str(), ipaddress.c_str(), status);
-                        _parent.onIPAddressChange(std::move(interface), std::move(ipversion), std::move(ipaddress), status);
+                        _parent.onIPAddressChange(interface, ipversion, ipaddress, status);
                     }
 
                     BEGIN_INTERFACE_MAP(NetworkManagerNotification)
@@ -390,8 +390,8 @@ namespace WPEFramework
             uint32_t Initialize(bool networkStandbyMode);
             void Deinitialize(void);
 
-            void onActiveInterfaceChange(const string prevActiveInterface, const string currentActiveinterface);
-            void onIPAddressChange(const string interface, const string ipversion, const string ipaddress, const Exchange::INetworkManager::IPStatus status);
+            void onActiveInterfaceChange(const string& prevActiveInterface, const string& currentActiveinterface);
+            void onIPAddressChange(const string& interface, const string& ipversion, const string& ipaddress, const Exchange::INetworkManager::IPStatus status);
 
             void onLocateCastTimer();
             void startTimer(int interval);
